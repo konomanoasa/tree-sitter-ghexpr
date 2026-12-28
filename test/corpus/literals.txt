@@ -1,0 +1,179 @@
+==================
+Only whole lowercase literal names are reserved
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(true,false,null,TRUE,false-value,null_)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (boolean)
+    argument: (boolean)
+    argument: (null)
+    argument: (identifier)
+    argument: (identifier)
+    argument: (identifier)))
+
+==================
+Decimal parts keep their source boundaries
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+-01.2E+3
+---
+
+0:0 - 0:8   expression
+0:0 - 0:8     body: number
+0:0 - 0:1       number_sign `-`
+0:1 - 0:3       integer_digits `01`
+0:3 - 0:4       decimal_point `.`
+0:4 - 0:5       fraction_digits `2`
+0:5 - 0:6       exponent_marker `E`
+0:6 - 0:7       exponent_sign `+`
+0:7 - 0:8       exponent_digits `3`
+
+==================
+A decimal point can omit digits on one side
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(+.5, 1., 1.e5)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (number
+      (number_sign)
+      (decimal_point)
+      (fraction_digits))
+    argument: (number
+      (integer_digits)
+      (decimal_point))
+    argument: (number
+      (integer_digits)
+      (decimal_point)
+      (exponent_marker)
+      (exponent_digits))))
+
+==================
+Lowercase radix prefixes and special numbers
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(0xFa, 0o17, -Infinity, NaN)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (number
+      (hex_prefix)
+      (hex_digits))
+    argument: (number
+      (octal_prefix)
+      (octal_digits))
+    argument: (number
+      (number_sign)
+      (special_number))
+    argument: (number
+      (special_number))))
+
+==================
+Uppercase hexadecimal prefix retains valid digits
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+0Xff
+---
+
+0:0 - 0:4   expression
+0:0 - 0:4     body: number
+0:0 - 0:2       issue: syntax_issue
+0:0 - 0:2         invalid_syntax
+0:0 - 0:2           invalid_number `0X`
+0:2 - 0:4       hex_digits `ff`
+
+==================
+Octal prefix needs digits before a separator
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(0o,0o8)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (number
+      (octal_prefix)
+      issue: (syntax_issue
+        (invalid_syntax
+          (missing_digits))))
+    argument: (number
+      (octal_prefix)
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_number))))))
+
+==================
+Exponent digits can be appended after a sign
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+1e-
+---
+(expression
+  body: (number
+    (integer_digits)
+    (exponent_marker)
+    (exponent_sign)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_digits)))))
+
+==================
+Signed Infinity can be completed
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
++Inf
+---
+(expression
+  body: (number
+    (number_sign)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (invalid_number)))))
+
+==================
+Quoted delimiters and doubled quotes stay in a string
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+'it''s}}'
+---
+
+0:0 - 0:9   expression
+0:0 - 0:9     body: string
+0:0 - 0:1       "'"
+0:1 - 0:3       string_content `it`
+0:3 - 0:5       escape `''`
+0:5 - 0:8       string_content `s}}`
+0:8 - 0:9       "'"
+
+==================
+An escaped quote cannot close a string
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+'a''
+---
+(expression
+  body: (string
+    (string_content)
+    (escape)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_string_close)))))

@@ -1,0 +1,294 @@
+==================
+Adjacent delimiters do not become a numeric suffix
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${{1}}
+---
+
+0:0 - 0:6   expression
+0:0 - 0:1     "$"
+0:1 - 0:2     "{"
+0:2 - 0:3     "{"
+0:3 - 0:4     body: number
+0:3 - 0:4       integer_digits `1`
+0:4 - 0:5     "}"
+0:5 - 0:6     "}"
+
+==================
+A quoted delimiter and escaped quote keep their UTF-8 byte ranges
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${{'😀''}}'}}
+---
+
+0:0  - 0:15   expression
+0:0  - 0:1      "$"
+0:1  - 0:2      "{"
+0:2  - 0:3      "{"
+0:3  - 0:13     body: string
+0:3  - 0:4        "'"
+0:4  - 0:8        string_content `😀`
+0:8  - 0:10       escape `''`
+0:10 - 0:12       string_content `}}`
+0:12 - 0:13       "'"
+0:13 - 0:14     "}"
+0:14 - 0:15     "}"
+
+==================
+A comparison across lines keeps its ordinary expression hierarchy
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{
+  github.ref ==
+    'main'
+}}
+---
+(expression
+  body: (binary_expression
+    left: (property_access
+      object: (identifier)
+      property: (property_name))
+    right: (string
+      (string_content))))
+
+==================
+The prefix alone requires an opening delimiter
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+$
+---
+
+0:0 - 0:1   expression
+0:0 - 0:1     "$"
+0:1 - 0:1     issue: syntax_issue
+0:1 - 0:1       incomplete_syntax
+0:1 - 0:1         missing_expression_open
+
+==================
+A single opening brace can be completed
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${
+---
+
+0:0 - 0:2   expression
+0:0 - 0:1     "$"
+0:1 - 0:2     issue: syntax_issue
+0:1 - 0:2       incomplete_syntax
+0:1 - 0:2         invalid_expression_open `{`
+
+==================
+A space after one opening brace prevents completion
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${ a
+---
+(expression
+  issue: (syntax_issue
+    (invalid_syntax
+      (invalid_expression_open)))
+  body: (identifier))
+
+==================
+A complete opener needs a body and a closing delimiter
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{
+---
+(expression
+  issue: (syntax_issue
+    (incomplete_syntax
+      (missing_expression)))
+  issue: (syntax_issue
+    (incomplete_syntax
+      (missing_expression_close))))
+
+==================
+Empty delimited input keeps its closing delimiter
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${{ }}
+---
+
+0:0 - 0:6   expression
+0:0 - 0:1     "$"
+0:1 - 0:2     "{"
+0:2 - 0:3     "{"
+0:4 - 0:4     issue: syntax_issue
+0:4 - 0:4       invalid_syntax
+0:4 - 0:4         missing_expression
+0:4 - 0:5     "}"
+0:5 - 0:6     "}"
+
+==================
+An unfinished closing delimiter covers only its first brace
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${{ a }
+---
+
+0:0 - 0:7   expression
+0:0 - 0:1     "$"
+0:1 - 0:2     "{"
+0:2 - 0:3     "{"
+0:4 - 0:5     body: identifier `a`
+0:6 - 0:7     issue: syntax_issue
+0:6 - 0:7       incomplete_syntax
+0:6 - 0:7         invalid_expression_close `}`
+
+==================
+A missing operand becomes invalid at the real delimiter
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{ a == }}
+---
+(expression
+  body: (binary_expression
+    left: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_operand)))))
+
+==================
+Unclosed index and call stop before the same closing delimiter
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${{ f(a[1 }}
+---
+
+0:0  - 0:12   expression
+0:0  - 0:1      "$"
+0:1  - 0:2      "{"
+0:2  - 0:3      "{"
+0:4  - 0:10     body: function_call
+0:4  - 0:5        function: identifier `f`
+0:5  - 0:6        "("
+0:6  - 0:10       argument: index_access
+0:6  - 0:7          object: identifier `a`
+0:7  - 0:8          "["
+0:8  - 0:9          index: number
+0:8  - 0:9            integer_digits `1`
+0:10 - 0:10         issue: syntax_issue
+0:10 - 0:10           invalid_syntax
+0:10 - 0:10             missing_index_close
+0:10 - 0:10       issue: syntax_issue
+0:10 - 0:10         invalid_syntax
+0:10 - 0:10           missing_call_close
+0:10 - 0:11     "}"
+0:11 - 0:12     "}"
+
+==================
+A single interior brace leaves the call open for its argument
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{ f(}x) }}
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_character)))
+    argument: (identifier)))
+
+==================
+An open string consumes the apparent expression delimiter
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{ 'bad }}
+---
+(expression
+  body: (string
+    (string_content)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_string_close))))
+  issue: (syntax_issue
+    (incomplete_syntax
+      (missing_expression_close))))
+
+==================
+A closing delimiter without an opener belongs to the issue
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a }}
+---
+
+0:0 - 0:4   expression
+0:0 - 0:1     body: identifier `a`
+0:2 - 0:4     issue: syntax_issue
+0:2 - 0:4       invalid_syntax
+0:2 - 0:4         unexpected_closing
+0:2 - 0:3           "}"
+0:3 - 0:4           "}"
+
+==================
+Trailing text cannot extend a closed expression
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${{ a }} b
+---
+
+0:0  - 0:10   expression
+0:0  - 0:1      "$"
+0:1  - 0:2      "{"
+0:2  - 0:3      "{"
+0:4  - 0:5      body: identifier `a`
+0:6  - 0:7      "}"
+0:7  - 0:8      "}"
+0:9  - 0:10     issue: syntax_issue
+0:9  - 0:10       invalid_syntax
+0:9  - 0:10         trailing_input `b`
+
+==================
+A second expression cannot replace the first body
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{a}}${{ b }}
+---
+(expression
+  body: (identifier)
+  issue: (syntax_issue
+    (invalid_syntax
+      (trailing_input))))
+
+==================
+An inner opener cannot start another delimited expression
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{${{a}}}}
+---
+(expression
+  issue: (syntax_issue
+    (invalid_syntax
+      (invalid_character)))
+  body: (identifier)
+  issue: (syntax_issue
+    (invalid_syntax
+      (trailing_input))))

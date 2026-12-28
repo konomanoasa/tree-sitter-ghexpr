@@ -1,0 +1,139 @@
+==================
+Names allow hyphens and literal spellings after a dot
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+_a-2 .
+  true . NaN
+---
+(expression
+  body: (property_access
+    object: (property_access
+      object: (identifier)
+      property: (property_name))
+    property: (property_name)))
+
+==================
+Both filter forms can continue with references
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a.*[*].b
+---
+
+0:0 - 0:8   expression
+0:0 - 0:8     body: property_access
+0:0 - 0:6       object: index_access
+0:0 - 0:3         object: property_access
+0:0 - 0:1           object: identifier `a`
+0:1 - 0:2           "."
+0:2 - 0:3           property: wildcard `*`
+0:3 - 0:4         "["
+0:4 - 0:5         index: wildcard `*`
+0:5 - 0:6         "]"
+0:6 - 0:7       "."
+0:7 - 0:8       property: property_name `b`
+
+==================
+Index expressions can reference call results and grouped literals
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+(true)[a || f().b]
+---
+(expression
+  body: (index_access
+    object: (group
+      body: (boolean))
+    index: (binary_expression
+      left: (identifier)
+      right: (property_access
+        object: (function_call
+          function: (identifier))
+        property: (property_name)))))
+
+==================
+A property can be appended after the final dot
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+github.
+---
+(expression
+  body: (property_access
+    object: (identifier)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_property)))))
+
+==================
+An invalid property stops at the next dot
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a.0.b
+---
+(expression
+  body: (property_access
+    object: (property_access
+      object: (identifier)
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_property))))
+    property: (property_name)))
+
+==================
+A literal cannot be the direct object of an index
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+true[0]
+---
+(expression
+  body: (index_access
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_object
+          (boolean))))
+    index: (number
+      (integer_digits))))
+
+==================
+Empty index retains its real closing bracket
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a[]
+---
+
+0:0 - 0:3   expression
+0:0 - 0:3     body: index_access
+0:0 - 0:1       object: identifier `a`
+0:1 - 0:2       "["
+0:2 - 0:2       issue: syntax_issue
+0:2 - 0:2         invalid_syntax
+0:2 - 0:2           missing_index
+0:2 - 0:3       "]"
+
+==================
+An unfinished index reports both missing parts before its group close
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+(a[
+---
+(expression
+  body: (group
+    body: (index_access
+      object: (identifier)
+      issue: (syntax_issue
+        (incomplete_syntax
+          (missing_index)))
+      issue: (syntax_issue
+        (incomplete_syntax
+          (missing_index_close))))
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_group_close)))))

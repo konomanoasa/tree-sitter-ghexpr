@@ -1,0 +1,217 @@
+==================
+A comparison owns the reference and quoted value
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+github.ref == 'main'
+---
+(expression
+  body: (binary_expression
+    left: (property_access
+      object: (identifier)
+      property: (property_name))
+    right: (string
+      (string_content))))
+
+==================
+A missing right operand can be appended
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+github.ref ==
+---
+(expression
+  body: (binary_expression
+    left: (property_access
+      object: (identifier)
+      property: (property_name))
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_operand)))))
+
+==================
+A real group close fixes the position of a missing operand
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+(github.ref ==)
+---
+(expression
+  body: (group
+    body: (binary_expression
+      left: (property_access
+        object: (identifier)
+        property: (property_name))
+      issue: (syntax_issue
+        (invalid_syntax
+          (missing_operand))))))
+
+==================
+References bind before negation comparison equality conjunction and disjunction
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+!a.b < x == c && d || e
+---
+(expression
+  body: (binary_expression
+    left: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (unary_expression
+            operand: (property_access
+              object: (identifier)
+              property: (property_name)))
+          right: (identifier))
+        right: (identifier))
+      right: (identifier))
+    right: (identifier)))
+
+==================
+Comparisons of equal precedence associate to the left
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a >= b <= c
+---
+(expression
+  body: (binary_expression
+    left: (binary_expression
+      left: (identifier)
+      right: (identifier))
+    right: (identifier)))
+
+==================
+Parentheses change precedence under repeated negation
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+!!(a || b) && c
+---
+(expression
+  body: (binary_expression
+    left: (unary_expression
+      operand: (unary_expression
+        operand: (group
+          body: (binary_expression
+            left: (identifier)
+            right: (identifier)))))
+    right: (identifier)))
+
+==================
+Empty group needs a body before its closing parenthesis
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+()
+---
+(expression
+  body: (group
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_expression)))))
+
+==================
+Negation waits for its operand
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+!
+---
+(expression
+  body: (unary_expression
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_operand)))))
+
+==================
+An operator at the beginning requires a left operand
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+!= a
+---
+(expression
+  body: (binary_expression
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_operand)))
+    right: (identifier)))
+
+==================
+A partial conjunction can be completed
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a &
+---
+(expression
+  body: (binary_expression
+    left: (identifier)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (invalid_operator)))))
+
+==================
+A single equals sign cannot be completed before another operand
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a = b
+---
+(expression
+  body: (binary_expression
+    left: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_operator)))
+    right: (identifier)))
+
+==================
+Adjacent expressions require an operator
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a b
+---
+(expression
+  body: (identifier)
+  issue: (syntax_issue
+    (invalid_syntax
+      (missing_operator)))
+  body: (identifier))
+
+==================
+Extra closing and separator keep their original spelling
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a],
+---
+
+0:0 - 0:3   expression
+0:0 - 0:1     body: identifier `a`
+0:1 - 0:2     issue: syntax_issue
+0:1 - 0:2       invalid_syntax
+0:1 - 0:2         unexpected_closing
+0:1 - 0:2           "]"
+0:2 - 0:3     issue: syntax_issue
+0:2 - 0:3       invalid_syntax
+0:2 - 0:3         unexpected_separator
+0:2 - 0:3           ","
+
+==================
+An unsupported addition preserves both operands
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a + b
+---
+(expression
+  body: (binary_expression
+    left: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_operator)))
+    right: (identifier)))

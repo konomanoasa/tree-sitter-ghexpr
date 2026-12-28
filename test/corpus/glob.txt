@@ -1,0 +1,104 @@
+==================
+Backslash escapes a wildcard on Linux and macOS
+:language(ghexpr)
+:cst
+==================
+hashFiles('src\*.js')
+---
+
+0:0  - 0:21   expression
+0:0  - 0:21     body: function_call
+0:0  - 0:9        function: identifier `hashFiles`
+0:9  - 0:10       "("
+0:10 - 0:20       argument: string
+0:10 - 0:11         "'"
+0:11 - 0:19         glob_pattern
+0:11 - 0:14           glob_text `src`
+0:14 - 0:16           glob_escape `\\*`
+0:16 - 0:19           glob_text `.js`
+0:19 - 0:20         "'"
+0:20 - 0:21       ")"
+
+==================
+Backslash separates a Windows component from a wildcard
+:language(ghexpr_windows)
+:cst
+==================
+hashFiles('src\*.js')
+---
+
+0:0  - 0:21   expression
+0:0  - 0:21     body: function_call
+0:0  - 0:9        function: identifier `hashFiles`
+0:9  - 0:10       "("
+0:10 - 0:20       argument: string
+0:10 - 0:11         "'"
+0:11 - 0:19         glob_pattern
+0:11 - 0:14           glob_text `src`
+0:14 - 0:15           glob_separator `\\`
+0:15 - 0:16           glob_star `*`
+0:16 - 0:19           glob_text `.js`
+0:19 - 0:20         "'"
+0:20 - 0:21       ")"
+
+==================
+Negated ranges and individual wildcards belong to the pattern
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+hashFiles('src/[!a-z]?.ts')
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (string
+      (glob_pattern
+        (glob_text)
+        (glob_separator)
+        (glob_set
+          negation: (glob_negation)
+          (glob_range
+            start: (glob_character)
+            end: (glob_character)))
+        (glob_question)
+        (glob_text)))))
+
+==================
+A literal opening bracket inside a set and an unmatched bracket outside it
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+hashFiles('[[]', '[abc')
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (string
+      (glob_pattern
+        (glob_set
+          (glob_character))))
+    argument: (string
+      (glob_pattern
+        (glob_text)))))
+
+==================
+Nested calls each select their own string arguments
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+hashFiles(format('**/{0}', x), '*.go')
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (function_call
+      function: (identifier)
+      argument: (string
+        (string_content)
+        (format_field
+          index: (format_index)))
+      argument: (identifier))
+    argument: (string
+      (glob_pattern
+        (glob_star)
+        (glob_text)))))

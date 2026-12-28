@@ -1,0 +1,134 @@
+==================
+Nested calls own their arguments and trailing commas
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+f (g(a),b,)
+---
+
+0:0  - 0:11   expression
+0:0  - 0:11     body: function_call
+0:0  - 0:1        function: identifier `f`
+0:2  - 0:3        "("
+0:3  - 0:7        argument: function_call
+0:3  - 0:4          function: identifier `g`
+0:4  - 0:5          "("
+0:5  - 0:6          argument: identifier `a`
+0:6  - 0:7          ")"
+0:7  - 0:8        ","
+0:8  - 0:9        argument: identifier `b`
+0:9  - 0:10       ","
+0:10 - 0:11       ")"
+
+==================
+An incomplete empty call only needs its closing parenthesis
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    issue: (syntax_issue
+      (incomplete_syntax
+        (missing_call_close)))))
+
+==================
+Leading and consecutive commas leave gaps before later arguments
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(,a,,b)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_argument)))
+    argument: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_argument)))
+    argument: (identifier)))
+
+==================
+Adjacent arguments need a separator
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(a b)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_separator)))
+    argument: (identifier)))
+
+==================
+A property used as a callee keeps its reference structure
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a.b(x)
+---
+(expression
+  body: (function_call
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_function
+          (property_access
+            object: (identifier)
+            property: (property_name)))))
+    argument: (identifier)))
+
+==================
+Unknown names and arity do not change syntax
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+unknown(contains(), other)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    argument: (function_call
+      function: (identifier))
+    argument: (identifier)))
+
+==================
+An invalid character before an argument does not imply a missing separator
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+f(@x,b)
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_character)))
+    argument: (identifier)
+    argument: (identifier)))
+
+==================
+A missing first argument leaves the next format argument ordinary
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+format(, '{0}')
+---
+(expression
+  body: (function_call
+    function: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_argument)))
+    argument: (string
+      (string_content))))
