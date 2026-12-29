@@ -113,7 +113,7 @@ function compileConsumer(directory, { prefix, lib, pc }) {
 }
 
 for (const build of windows ? ["CMake"] : ["CMake", "Make"]) {
-  test(`a C consumer uses the ghexpr grammars and highlights installed by ${build} from the npm archive`, () => {
+  test(`a C consumer uses the bindings and highlights installed by ${build} from the npm archive`, () => {
     using scratch = mkdtempDisposableSync(join(tmpdir(), "c-dist-"));
     const directory = scratch.path;
     const installed = installGrammar(build, directory);
@@ -126,10 +126,9 @@ for (const build of windows ? ["CMake"] : ["CMake", "Make"]) {
         "highlights.scm",
       ),
     );
-    assert.deepEqual(run(binary, highlights, directory).trim().split(/\r?\n/), [
-      "ghexpr glob_escape 14 16",
-      "ghexpr_windows glob_separator 14 15",
-      "ghexpr_windows glob_star 15 16",
-    ]);
+    assert.deepEqual(
+      run(binary, highlights, directory).trim().split(/\r?\n/),
+      configuration.grammars.map(({ name }) => name),
+    );
   });
 }

@@ -1,28 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { issues } from "./support/cst.js";
+import { issues, snapshot } from "./support/cst.js";
 import { createParser, languages } from "./support/parser.js";
 
 const editSeed = 1738;
 const editsPerHistory = 64;
 const maxDeleteCount = 3;
-
-function snapshot(node) {
-  return [
-    node.type,
-    node.isNamed,
-    node.isMissing,
-    node.childCount === 0 ? node.text : null,
-    node.startIndex,
-    node.endIndex,
-    node.startPosition,
-    node.endPosition,
-    ...node.children.map((child, i) => [
-      node.fieldNameForChild(i),
-      snapshot(child),
-    ]),
-  ];
-}
 
 function position(source, index) {
   const prefix = source.slice(0, index);

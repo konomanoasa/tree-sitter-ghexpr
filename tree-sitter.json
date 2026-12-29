@@ -3,7 +3,7 @@
   "grammars": [
     {
       "name": "ghexpr",
-      "title": "GitHub Actions Expressions",
+      "title": "GitHub Actions expressions (Linux and macOS)",
       "scope": "source.ghexpr",
       "path": ".",
       "highlights": "queries/highlights.scm",
@@ -15,7 +15,7 @@
     },
     {
       "name": "ghexpr_windows",
-      "title": "GitHub Actions Expressions (Windows)",
+      "title": "GitHub Actions expressions (Windows)",
       "scope": "source.ghexpr.windows",
       "path": "ghexpr_windows",
       "highlights": "ghexpr_windows/queries/highlights.scm",

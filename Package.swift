@@ -20,8 +20,7 @@ let package = Package(
         "ghexpr_windows/src/parser.c", "ghexpr_windows/src/scanner.c",
       ],
       resources: [.copy("bindings/swift/queries")],
-      publicHeadersPath: "bindings/swift",
-      cSettings: [.headerSearchPath("src")]
+      publicHeadersPath: "bindings/swift"
     ),
     .testTarget(
       name: "TreeSitterGhexprTests",

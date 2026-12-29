@@ -20,7 +20,6 @@ setup(
                 "src/parser.c",
                 "src/scanner.c",
             ],
-            include_dirs=["src", "ghexpr_windows/src"],
             depends=[
                 "common/scanner.h",
                 "common/tokens.h",

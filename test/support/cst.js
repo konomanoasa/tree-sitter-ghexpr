@@ -1,3 +1,21 @@
+export function snapshot(node) {
+  return [
+    node.type,
+    node.isNamed,
+    node.isMissing,
+    node.startIndex,
+    node.endIndex,
+    node.startPosition,
+    node.endPosition,
+    node.childCount
+      ? node.children.map((child, index) => [
+          node.fieldNameForChild(index),
+          snapshot(child),
+        ])
+      : node.text,
+  ];
+}
+
 export function issues(node) {
   const found = [];
   function visit(parent) {

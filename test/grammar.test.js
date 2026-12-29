@@ -5,6 +5,75 @@ import { createParser, languages } from "./support/parser.js";
 
 for (const { name, language } of languages) {
   describe(name, () => {
+    test("anonymous delimiters and operators keep their fields and exact source ranges", () => {
+      const source = "f(!a.b[0], 'x') != (y)";
+      const root = createParser(language).parse(source).rootNode;
+      const leaves = [];
+      function visit(node) {
+        node.children.forEach((child, index) => {
+          if (!child.isNamed)
+            leaves.push([
+              node.fieldNameForChild(index),
+              child.text,
+              child.startIndex,
+              child.endIndex,
+            ]);
+          else visit(child);
+        });
+      }
+      visit(root);
+      assert.deepEqual(leaves, [
+        ["opening", "(", 1, 2],
+        ["operator", "!", 2, 3],
+        ["operator", ".", 4, 5],
+        ["opening", "[", 6, 7],
+        ["closing", "]", 8, 9],
+        [undefined, ",", 9, 10],
+        ["opening", "'", 11, 12],
+        ["closing", "'", 13, 14],
+        ["closing", ")", 14, 15],
+        ["operator", "!=", 16, 18],
+        ["opening", "(", 19, 20],
+        ["closing", ")", 21, 22],
+      ]);
+    });
+
+    test("delimiting a complete expression leaves the body and its relative positions intact", () => {
+      const parser = createParser(language);
+      function compare(left, right, offset) {
+        assert.equal(left.type, right.type);
+        assert.equal(left.isNamed, right.isNamed);
+        assert.equal(left.startIndex + offset, right.startIndex);
+        assert.equal(left.endIndex + offset, right.endIndex);
+        assert.equal(left.childCount, right.childCount);
+        if (!left.childCount) assert.equal(left.text, right.text);
+        left.children.forEach((child, i) => {
+          assert.equal(left.fieldNameForChild(i), right.fieldNameForChild(i));
+          compare(child, right.child(i), offset);
+        });
+      }
+      for (const source of [
+        "github.ref == 'main'",
+        "!contains(github.event.issue.labels.*.name, '}}') && (a[0x10] != null)",
+        `'😀\${{''}}' ==\n'abc' || x[*].true`,
+        "1.5e-2 < +Infinity",
+      ]) {
+        const bare = parser.parse(source).rootNode;
+        const wrapped = parser.parse(`\${{${source}}}`).rootNode;
+        assert.equal(bare.childCount, 1);
+        assert.equal(wrapped.childCount, 6);
+        for (const root of [bare, wrapped]) {
+          assert.equal(root.hasError, false, source);
+          assert.deepEqual(issues(root), [], source);
+        }
+        compare(
+          bare.childForFieldName("body"),
+          wrapped.childForFieldName("body"),
+          3,
+        );
+      }
+    });
+
     test("operator pairs respect precedence and left association at equal precedence", () => {
       const parser = createParser(language);
       const levels = [["||"], ["&&"], ["==", "!="], ["<", "<=", ">", ">="]];

@@ -1,8 +1,13 @@
 #ifndef TREE_SITTER_GHEXPR_SCANNER_H
 #define TREE_SITTER_GHEXPR_SCANNER_H
 
+#if GHEXPR_WINDOWS
+#include "../ghexpr_windows/src/tree_sitter/parser.h"
+#else
+#include "../src/tree_sitter/parser.h"
+#endif
 #include "tokens.h"
-#include "tree_sitter/parser.h"
+
 #include <string.h>
 
 static inline bool space(int32_t c) {

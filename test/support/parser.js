@@ -1,5 +1,5 @@
-import { ghexpr, ghexpr_windows } from "@konomanoasa/tree-sitter-ghexpr";
 import Parser from "tree-sitter";
+import { ghexpr, ghexpr_windows } from "../../bindings/node/index.js";
 
 export const languages = [
   { name: "ghexpr", scope: "source.ghexpr", language: ghexpr },
