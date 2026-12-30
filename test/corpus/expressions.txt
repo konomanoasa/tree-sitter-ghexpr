@@ -215,3 +215,134 @@ a + b
       (invalid_syntax
         (invalid_operator)))
     right: (identifier)))
+
+==================
+Double quotes leave the comparison and conjunction around them intact
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a == "b" && c
+---
+
+0:0  - 0:13   expression
+0:0  - 0:13     body: binary_expression
+0:0  - 0:7        left: binary_expression
+0:0  - 0:1          left: identifier `a`
+0:2  - 0:4          "=="
+0:5  - 0:6          issue: syntax_issue
+0:5  - 0:6            invalid_syntax
+0:5  - 0:6              invalid_character `\"`
+0:6  - 0:7          right: identifier `b`
+0:7  - 0:8        issue: syntax_issue
+0:7  - 0:8          invalid_syntax
+0:7  - 0:8            invalid_character `\"`
+0:9  - 0:11       "&&"
+0:12 - 0:13       right: identifier `c`
+
+==================
+An invalid token takes the place of a left operand
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+(@ == b)
+---
+(expression
+  body: (group
+    body: (binary_expression
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_character)))
+      right: (identifier))))
+
+==================
+An operator after a stray closing requires its own left operand
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a) == b
+---
+(expression
+  body: (identifier)
+  issue: (syntax_issue
+    (invalid_syntax
+      (unexpected_closing)))
+  body: (binary_expression
+    issue: (syntax_issue
+      (invalid_syntax
+        (missing_operand)))
+    right: (identifier)))
+
+==================
+Separate invalid tokens stay in the operand position they interrupt
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a == @ # b
+---
+(expression
+  body: (binary_expression
+    left: (identifier)
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_character)))
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_character)))
+    right: (identifier)))
+
+==================
+Adjacent operator fragments form one invalid operator before a valid one
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a =&== b
+---
+
+0:0 - 0:8   expression
+0:0 - 0:8     body: binary_expression
+0:0 - 0:1       left: identifier `a`
+0:2 - 0:4       issue: syntax_issue
+0:2 - 0:4         invalid_syntax
+0:2 - 0:4           invalid_operator `=&`
+0:4 - 0:8       right: binary_expression
+0:4 - 0:4         issue: syntax_issue
+0:4 - 0:4           invalid_syntax
+0:4 - 0:4             missing_operand
+0:4 - 0:6         "=="
+0:7 - 0:8         right: identifier `b`
+
+==================
+A sign and the operator fragments touching it form one invalid operator
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a -= b
+---
+
+0:0 - 0:6   expression
+0:0 - 0:6     body: binary_expression
+0:0 - 0:1       left: identifier `a`
+0:2 - 0:4       issue: syntax_issue
+0:2 - 0:4         invalid_syntax
+0:2 - 0:4           invalid_operator `-=`
+0:5 - 0:6       right: identifier `b`
+
+==================
+A sign before a name that only starts like Infinity is an operator
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+a -Item
+---
+
+0:0 - 0:7   expression
+0:0 - 0:7     body: binary_expression
+0:0 - 0:1       left: identifier `a`
+0:2 - 0:3       issue: syntax_issue
+0:2 - 0:3         invalid_syntax
+0:2 - 0:3           invalid_operator `-`
+0:3 - 0:7       right: identifier `Item`

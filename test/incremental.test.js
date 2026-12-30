@@ -261,6 +261,28 @@ for (const { name, language } of languages) {
       ]);
     });
 
+    test("an operator beyond invalid tokens takes them between its operands until it is removed", () => {
+      const invalid = "invalid_syntax";
+      assertHistory("a @ # b", [
+        {
+          startIndex: 6,
+          insert: "== ",
+          expected: [
+            ["binary_expression", invalid, "invalid_character", 2, 3],
+            ["binary_expression", invalid, "invalid_character", 4, 5],
+          ],
+        },
+        {
+          startIndex: 6,
+          deleteCount: 3,
+          expected: [
+            ["expression", invalid, "invalid_character", 2, 3],
+            ["expression", invalid, "invalid_character", 4, 5],
+          ],
+        },
+      ]);
+    });
+
     test("typing and removing the delimiters one character at a time preserves the body", () => {
       const issue = (outcome, reason, start, end = start) => [
         "expression",
@@ -409,6 +431,15 @@ for (const { name, language } of languages) {
         { startIndex: 0, deleteCount: 8, insert: "hashFiles", expected: [] },
         { startIndex: 20, insert: " == x", expected: [] },
         { startIndex: 20, deleteCount: 5, expected: [] },
+      ]);
+    });
+
+    test("edits move spaces between glob negation, path text and line end", () => {
+      assertHistory("hashFiles('! a')", [
+        { startIndex: 11, insert: "x", expected: [] },
+        { startIndex: 11, deleteCount: 1, expected: [] },
+        { startIndex: 13, deleteCount: 1, expected: [] },
+        { startIndex: 13, insert: "**", expected: [] },
       ]);
     });
 

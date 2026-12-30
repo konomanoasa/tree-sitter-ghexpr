@@ -45,6 +45,41 @@ for (const { name, language } of languages) {
       }
     });
 
+    test("each field lookup returns the first direct child of its owner", () => {
+      const parser = createParser(language);
+      const fields = new Set(
+        nodeTypes.flatMap((node) =>
+          "fields" in node ? Object.keys(node.fields ?? {}) : [],
+        ),
+      );
+      function check(node, source) {
+        const direct = new Map();
+        for (const [index, child] of node.children.entries()) {
+          const field = node.fieldNameForChild(index);
+          if (field && !direct.has(field)) direct.set(field, child.id);
+          check(child, source);
+        }
+        for (const field of fields) {
+          assert.equal(
+            node.childForFieldName(field)?.id,
+            direct.get(field),
+            `${source} ${node.type} ${field}`,
+          );
+        }
+      }
+      for (const source of [
+        "format('{0}', x)",
+        "format('{', x)",
+        "format('}",
+        "hashFiles('*.js', x)",
+        "hashFiles('a",
+        "hashFiles('[\udc00]')",
+        "f(a[true.b], (c",
+      ]) {
+        check(parser.parse(source).rootNode, source);
+      }
+    });
+
     test("public metadata describes one outcome and one reason for each issue", () => {
       assert.deepEqual(language.nodeTypeInfo, nodeTypes);
       const nodes = new Map(nodeTypes.map((node) => [node.type, node]));

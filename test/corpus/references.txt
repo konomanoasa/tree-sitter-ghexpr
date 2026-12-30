@@ -137,3 +137,38 @@ An unfinished index reports both missing parts before its group close
     issue: (syntax_issue
       (incomplete_syntax
         (missing_group_close)))))
+
+==================
+A quoted property keeps its string and the following reference
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+a.'x'.b
+---
+(expression
+  body: (property_access
+    object: (property_access
+      object: (identifier)
+      issue: (syntax_issue
+        (invalid_syntax
+          (invalid_property
+            (string
+              (string_content))))))
+    property: (property_name)))
+
+==================
+A special number cannot be the direct object of a property
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+-Infinity.x
+---
+(expression
+  body: (property_access
+    issue: (syntax_issue
+      (invalid_syntax
+        (invalid_object
+          (number
+            (number_sign)
+            (special_number)))))
+    property: (property_name)))

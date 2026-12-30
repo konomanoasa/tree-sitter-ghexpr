@@ -292,3 +292,85 @@ ${{${{a}}}}
   issue: (syntax_issue
     (invalid_syntax
       (trailing_input))))
+
+==================
+A broken opener does not require a body before a stray closing
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+$ )
+---
+
+0:0 - 0:3   expression
+0:0 - 0:1     "$"
+0:1 - 0:1     issue: syntax_issue
+0:1 - 0:1       invalid_syntax
+0:1 - 0:1         missing_expression_open
+0:2 - 0:3     issue: syntax_issue
+0:2 - 0:3       invalid_syntax
+0:2 - 0:3         unexpected_closing
+0:2 - 0:3           ")"
+
+==================
+Stray tokens before the body do not make it missing
+:language(ghexpr)
+:language(ghexpr_windows)
+==================
+${{ ), a }}
+---
+(expression
+  issue: (syntax_issue
+    (invalid_syntax
+      (unexpected_closing)))
+  issue: (syntax_issue
+    (invalid_syntax
+      (unexpected_separator)))
+  body: (identifier))
+
+==================
+Only stray tokens leave the body missing at the end
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+}} ]
+---
+
+0:0 - 0:4   expression
+0:0 - 0:2     issue: syntax_issue
+0:0 - 0:2       invalid_syntax
+0:0 - 0:2         unexpected_closing
+0:0 - 0:1           "}"
+0:1 - 0:2           "}"
+0:3 - 0:4     issue: syntax_issue
+0:3 - 0:4       invalid_syntax
+0:3 - 0:4         unexpected_closing
+0:3 - 0:4           "]"
+0:4 - 0:4     issue: syntax_issue
+0:4 - 0:4       incomplete_syntax
+0:4 - 0:4         missing_expression
+
+==================
+A brace joins the invalid token beside it unless it starts the closing pair
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+${{ a @}# b @}}
+---
+
+0:0  - 0:15   expression
+0:0  - 0:1      "$"
+0:1  - 0:2      "{"
+0:2  - 0:3      "{"
+0:4  - 0:5      body: identifier `a`
+0:6  - 0:9      issue: syntax_issue
+0:6  - 0:9        invalid_syntax
+0:6  - 0:9          invalid_character `@}#`
+0:10 - 0:11     body: identifier `b`
+0:12 - 0:13     issue: syntax_issue
+0:12 - 0:13       invalid_syntax
+0:12 - 0:13         invalid_character `@`
+0:13 - 0:14     "}"
+0:14 - 0:15     "}"

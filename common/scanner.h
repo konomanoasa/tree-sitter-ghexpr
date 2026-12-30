@@ -10,12 +10,23 @@
 
 #include <string.h>
 
+static inline bool one_of(const char *characters, int32_t c) {
+  for (; *characters; ++characters) {
+    if (c == *characters) return true;
+  }
+  return false;
+}
+
 static inline bool space(int32_t c) {
   return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
 static inline bool digit(int32_t c) {
   return c >= '0' && c <= '9';
+}
+
+static inline bool sign(int32_t c) {
+  return c == '+' || c == '-';
 }
 
 static inline bool name_start(int32_t c) {
@@ -55,15 +66,15 @@ static inline bool brace(int32_t c) {
   return c == '{' || c == '}';
 }
 
-static inline bool string_run(TSLexer *l, bool format, enum Token token) {
+static inline bool text_run(TSLexer *l, const char *ends, enum Token token) {
   bool text = scalar(l);
   l->mark_end(l);
   while (
-    !l->eof(l) && l->lookahead != '\'' && !(format && brace(l->lookahead))
-  ) {
-    if (scalar(l) != text) break;
+    !l->eof(l) &&
+    (name_part(l->lookahead) || !one_of(ends, l->lookahead)) &&
+    scalar(l) == text
+  )
     l->mark_end(l);
-  }
   return finish(l, text ? token : INVALID_ENCODING);
 }
 
@@ -80,9 +91,13 @@ static inline bool string_part(TSLexer *l, bool format) {
     l->advance(l, false);
     l->mark_end(l);
     if (l->lookahead == c) return take(l, FORMAT_ESCAPE);
-    return finish(l, c == '{' ? FORMAT_FIELD_OPEN : UNEXPECTED_FORMAT_CLOSE);
+    if (c == '{') return finish(l, FORMAT_FIELD_OPEN);
+    return finish(
+      l,
+      l->eof(l) ? INCOMPLETE_FORMAT_ESCAPE : UNEXPECTED_FORMAT_CLOSE
+    );
   }
-  return string_run(l, format, STRING_CONTENT);
+  return text_run(l, format ? "'{}" : "'", STRING_CONTENT);
 }
 
 static inline bool path_separator(int32_t c) {
@@ -109,11 +124,16 @@ static inline bool component_end(TSLexer *l) {
   return line_end(l);
 }
 
-static inline bool glob_escape(TSLexer *l, enum Token fallback) {
+static inline bool glob_escape(TSLexer *l, const bool *v, enum Token fallback) {
   l->advance(l, false);
   l->mark_end(l);
+  int32_t c = l->lookahead;
+  if (v[ESCAPED_PADDING_START] && padding(c)) {
+    while (padding(l->lookahead)) l->advance(l, false);
+    return finish(l, line_end(l) ? fallback : ESCAPED_PADDING_START);
+  }
   if (
-    l->lookahead == '\'' || l->eof(l) || line_break(l->lookahead) || !scalar(l)
+    c == '\'' || path_separator(c) || l->eof(l) || line_break(c) || !scalar(l)
   )
     return finish(l, fallback);
   l->mark_end(l);
@@ -150,7 +170,7 @@ static inline bool glob_element(TSLexer *l, const bool *v) {
   if (v[GLOB_SET_NEGATION] && set_negation(c))
     return take(l, GLOB_SET_NEGATION);
   if (c == ']' && v[GLOB_SET_CLOSE]) return take(l, GLOB_SET_CLOSE);
-  if (c == '\\') return glob_escape(l, GLOB_CHARACTER);
+  if (c == '\\') return glob_escape(l, v, GLOB_CHARACTER);
   if (c == '-' && v[GLOB_DASH]) {
     l->advance(l, false);
     l->mark_end(l);
@@ -159,31 +179,13 @@ static inline bool glob_element(TSLexer *l, const bool *v) {
       l->lookahead == ']' || !scalar(l) ? GLOB_CHARACTER : GLOB_DASH
     );
   }
-  bool valid = scalar(l);
-  l->mark_end(l);
-  return finish(l, valid ? GLOB_CHARACTER : INVALID_ENCODING);
-}
-
-static inline bool glob_run(TSLexer *l, enum Token token) {
-  bool text = scalar(l);
-  l->mark_end(l);
-  while (!l->eof(l)) {
-    int32_t c = l->lookahead;
-    if (c == '\'' || line_break(c)) break;
-    if (
-      token != GLOB_COMMENT_TEXT &&
-      (padding(c) ||
-        c == '/' ||
-        c == '\\' ||
-        c == '*' ||
-        c == '?' ||
-        (c == '[' && token == GLOB_TEXT))
-    )
-      break;
-    if (scalar(l) != text) break;
+  if (scalar(l)) {
     l->mark_end(l);
+    return finish(l, GLOB_CHARACTER);
   }
-  return finish(l, text ? token : INVALID_ENCODING);
+  do l->mark_end(l);
+  while (!scalar(l));
+  return finish(l, INVALID_ENCODING);
 }
 
 static inline bool glob_part(TSLexer *l, const bool *v) {
@@ -196,7 +198,7 @@ static inline bool glob_part(TSLexer *l, const bool *v) {
     l->mark_end(l);
     return finish(l, GLOB_NEWLINE);
   }
-  if (v[GLOB_COMMENT_TEXT]) return glob_run(l, GLOB_COMMENT_TEXT);
+  if (v[GLOB_COMMENT_TEXT]) return text_run(l, "'\n\r", GLOB_COMMENT_TEXT);
   if (v[GLOB_COMMENT_OPEN] && c == '#') return take(l, GLOB_COMMENT_OPEN);
   if (v[GLOB_NEGATION] && c == '!') return take(l, GLOB_NEGATION);
   if (path_separator(c)) return take(l, GLOB_SEPARATOR);
@@ -212,7 +214,7 @@ static inline bool glob_part(TSLexer *l, const bool *v) {
     return finish(l, GLOB_STAR);
   }
   enum Token text = v[GLOB_REST_TEXT] ? GLOB_REST_TEXT : GLOB_TEXT;
-  if (c == '\\') return glob_escape(l, text);
+  if (c == '\\') return glob_escape(l, v, text);
   if (c == '[' && v[GLOB_SET_OPEN]) return glob_set_start(l);
   if (c == '~' && v[GLOB_HOME]) {
     l->advance(l, false);
@@ -222,12 +224,15 @@ static inline bool glob_part(TSLexer *l, const bool *v) {
   if (padding(c)) {
     while (padding(l->lookahead)) l->advance(l, false);
     l->mark_end(l);
-    return finish(
-      l,
-      v[GLOB_COMMENT_OPEN] || line_end(l) ? GLOB_WHITESPACE : text
-    );
+    if (v[GLOB_TRAILING_WHITESPACE] && line_end(l))
+      return finish(l, GLOB_TRAILING_WHITESPACE);
+    return finish(l, v[GLOB_WHITESPACE] ? GLOB_WHITESPACE : text);
   }
-  return glob_run(l, text);
+  return text_run(
+    l,
+    text == GLOB_TEXT ? "'\n\r \t/\\*?[" : "'\n\r \t/\\*?",
+    text
+  );
 }
 
 static inline bool name(TSLexer *l, const bool *v) {
@@ -240,91 +245,63 @@ static inline bool name(TSLexer *l, const bool *v) {
   l->mark_end(l);
   if (v[PROPERTY_NAME]) return finish(l, PROPERTY_NAME);
   if (size < sizeof(word)) {
-    if (!strcmp(word, "Infinity") || (v[IDENTIFIER] && !strcmp(word, "NaN")))
+    if (!strcmp(word, "Infinity") || !strcmp(word, "NaN"))
       return finish(l, SPECIAL_NUMBER);
-    if (!v[IDENTIFIER] && l->eof(l) && !strncmp("Infinity", word, size))
-      return finish(l, INCOMPLETE_NUMBER);
     if (!strcmp(word, "true") || !strcmp(word, "false"))
       return finish(l, BOOLEAN);
     if (!strcmp(word, "null")) return finish(l, NULL_LITERAL);
-    if (v[FORMAT_NAME] || v[HASH_FILES_NAME]) {
-      for (size_t i = 0; i < size; ++i) {
-        if (word[i] >= 'A' && word[i] <= 'Z') word[i] += 'a' - 'A';
-      }
-      bool format = v[FORMAT_NAME] && !strcmp(word, "format");
-      if (format || (v[HASH_FILES_NAME] && !strcmp(word, "hashfiles"))) {
-        while (space(l->lookahead)) l->advance(l, false);
-        if (l->lookahead == '(')
-          return finish(l, format ? FORMAT_NAME : HASH_FILES_NAME);
-      }
+    for (size_t i = 0; i < size; ++i) {
+      if (word[i] >= 'A' && word[i] <= 'Z') word[i] += 'a' - 'A';
+    }
+    bool format = !strcmp(word, "format");
+    if (format || !strcmp(word, "hashfiles")) {
+      while (space(l->lookahead)) l->advance(l, false);
+      if (l->lookahead == '(')
+        return finish(l, format ? FORMAT_NAME : HASH_FILES_NAME);
     }
   }
-  return finish(l, v[IDENTIFIER] ? IDENTIFIER : INVALID_DIGITS);
+  return finish(l, IDENTIFIER);
 }
 
 static inline bool operator_start(int32_t c) {
-  return c == '!' || c == '<' || c == '>' || c == '=' || c == '&' || c == '|';
+  return one_of("!<>=&|", c);
 }
 
 static inline bool boundary(TSLexer *l) {
-  int32_t c = l->lookahead;
-  return l->eof(l) || c == ')' || c == ']' || c == ',' || c == '}';
-}
-
-static inline bool decoding_boundary(int32_t c) {
-  return c < 0 || (c >= 0xd800 && c < 0xe000);
-}
-
-static inline bool separator(TSLexer *l) {
-  int32_t c = l->lookahead;
-  return boundary(l) ||
-    space(c) ||
-    operator_start(c) ||
-    c == '(' ||
-    c == '[' ||
-    c == '\'' ||
-    c == '*' ||
-    decoding_boundary(c);
+  return l->eof(l) || one_of(")],}", l->lookahead);
 }
 
 static inline bool starts_value(int32_t c) {
-  return c == '\'' ||
-    c == '(' ||
-    name_start(c) ||
-    digit(c) ||
-    c == '.' ||
-    c == '-' ||
-    c == '+' ||
-    c == '!';
+  return name_start(c) || digit(c) || sign(c) || one_of(".('", c);
 }
 
-static inline bool invalid(TSLexer *l, enum Token token) {
-  bool decoded = scalar(l);
-  l->mark_end(l);
-  while (!l->eof(l)) {
+static inline bool stops(int32_t c, enum Token token) {
+  if (token == TRAILING_INPUT) return false;
+  if (space(c) || operator_start(c) || one_of(")],('", c)) return true;
+  if (token == INVALID_CHARACTER) return starts_value(c);
+  return c == '[' || c == '*' || (c == '.' && token == INVALID_PROPERTY);
+}
+
+static inline bool
+run(TSLexer *l, const bool *v, enum Token token, bool started) {
+  enum Token encoding =
+    token == INVALID_DIGITS ? INVALID_DIGIT_ENCODING : INVALID_ENCODING;
+  bool decoded = true;
+  while (!l->eof(l) && !(decoded && stops(l->lookahead, token))) {
     int32_t c = l->lookahead;
+    bool valid = scalar(l);
+    if (started ? valid != decoded : !valid && !v[encoding]) break;
     if (
-      decoded &&
+      c == '}' &&
       token != TRAILING_INPUT &&
-      (space(c) || boundary(l) || operator_start(c) || starts_value(c))
+      (l->lookahead == '}' || (l->eof(l) && !v[UNEXPECTED_EXPRESSION_CLOSE]))
     )
       break;
-    if (scalar(l) != decoded) break;
+    started = true;
+    decoded = valid;
     if (!space(c)) l->mark_end(l);
   }
-  if (decoded) return finish(l, token);
-  return finish(
-    l,
-    token == INVALID_DIGITS ? INVALID_DIGIT_ENCODING : INVALID_ENCODING
-  );
-}
-
-static inline bool run(TSLexer *l, enum Token token) {
-  do {
-    l->advance(l, false);
-  } while (!separator(l) && (token != INVALID_PROPERTY || l->lookahead != '.'));
-  l->mark_end(l);
-  return finish(l, token);
+  return started && finish(l, decoded ? token : encoding);
 }
 
 static inline bool hex_digit(int32_t c) {
@@ -346,16 +323,27 @@ static inline bool format_field(TSLexer *l, const bool *v) {
     l->advance(l, false);
     if (l->lookahead == '\'') return take(l, ESCAPE);
   } else if (!l->eof(l) && !brace(c)) {
-    return string_run(l, true, INVALID_FORMAT_INDEX);
+    return text_run(l, "'{}", INVALID_FORMAT_INDEX);
   }
-  enum Token token = v[FORMAT_INDEX] ? INVALID_MISSING_FORMAT_INDEX
-                                     : INVALID_MISSING_FORMAT_CLOSE;
+  enum Token token = v[INVALID_MISSING_FORMAT_INDEX]
+    ? INVALID_MISSING_FORMAT_INDEX
+    : INVALID_MISSING_FORMAT_CLOSE;
   return c == '\'' ? finish(l, token) : missing(l, token);
+}
+
+static inline size_t infinity_prefix(TSLexer *l) {
+  static const char word[] = "Infinity";
+  size_t size = 0;
+  while (word[size] && l->lookahead == word[size]) {
+    l->advance(l, false);
+    ++size;
+  }
+  return name_part(l->lookahead) ? 0 : size;
 }
 
 static inline bool number_start(TSLexer *l) {
   int32_t c = l->lookahead;
-  if (c == '-' || c == '+') return take(l, NUMBER_SIGN);
+  if (sign(c)) return take(l, NUMBER_SIGN);
   if (c == '.') return take(l, DECIMAL_POINT);
   if (c == '0') {
     l->advance(l, false);
@@ -378,7 +366,7 @@ static inline bool number_part(TSLexer *l, const bool *v) {
   if (v[DECIMAL_POINT] && c == '.') return take(l, DECIMAL_POINT);
   if (v[EXPONENT_MARKER] && (c == 'e' || c == 'E'))
     return take(l, EXPONENT_MARKER);
-  if (v[EXPONENT_SIGN] && (c == '-' || c == '+')) return take(l, EXPONENT_SIGN);
+  if (v[EXPONENT_SIGN] && sign(c)) return take(l, EXPONENT_SIGN);
   if (v[HEX_DIGITS] && hex_digit(c)) {
     while (hex_digit(l->lookahead)) l->advance(l, false);
     l->mark_end(l);
@@ -394,31 +382,47 @@ static inline bool number_part(TSLexer *l, const bool *v) {
     if (v[FRACTION_DIGITS]) return digits(l, FRACTION_DIGITS);
     if (v[EXPONENT_DIGITS]) return digits(l, EXPONENT_DIGITS);
   }
-  if (v[SPECIAL_NUMBER] && c == 'I') return name(l, v);
-  if (v[INVALID_MISSING_DIGITS]) {
-    if (decoding_boundary(c)) return invalid(l, INVALID_DIGITS);
-    if (separator(l)) return missing(l, INVALID_MISSING_DIGITS);
-    return run(l, INVALID_DIGITS);
+  if (v[SPECIAL_NUMBER] && c == 'I') {
+    size_t size = infinity_prefix(l);
+    l->mark_end(l);
+    if (size == strlen("Infinity")) return finish(l, SPECIAL_NUMBER);
+    if (size && l->eof(l)) return finish(l, INCOMPLETE_NUMBER);
+    return run(l, v, INVALID_DIGITS, true);
   }
-  if (v[INVALID_NUMBER] && !separator(l)) return run(l, INVALID_NUMBER);
-  return finish(l, NUMBER_END);
+  if (v[INVALID_MISSING_DIGITS]) {
+    if (l->eof(l)) return finish(l, INCOMPLETE_MISSING_DIGITS);
+    return run(l, v, INVALID_DIGITS, false) ||
+      finish(l, INVALID_MISSING_DIGITS);
+  }
+  return (v[INVALID_NUMBER] && run(l, v, INVALID_NUMBER, false)) ||
+    finish(l, NUMBER_END);
+}
+
+static inline bool invalid_operator(TSLexer *l) {
+  l->mark_end(l);
+  while (one_of("=&|", l->lookahead)) {
+    int32_t c = l->lookahead;
+    l->advance(l, false);
+    if (l->lookahead == c) break;
+    l->mark_end(l);
+  }
+  return finish(l, INVALID_OPERATOR);
 }
 
 static inline bool operation(TSLexer *l, const bool *v) {
   int32_t c = l->lookahead;
   l->advance(l, false);
   bool pair = l->lookahead == (c == '&' || c == '|' ? c : '=');
-  if (v[IDENTIFIER]) {
-    if (c == '!' && !pair) {
+  if (c == '!' && !pair) {
+    if (v[MISSING_OPERATOR]) return finish(l, MISSING_OPERATOR);
+    if (v[RESUME]) return finish(l, RESUME);
+    if (v[IDENTIFIER]) {
       l->mark_end(l);
       return finish(l, NOT);
     }
-    if (pair || c == '<' || c == '>')
-      return finish(
-        l,
-        v[INVALID_MISSING_OPERAND] ? INVALID_MISSING_OPERAND : MISSING_LEFT
-      );
   }
+  if (v[IDENTIFIER] && (pair || c == '<' || c == '>'))
+    return finish(l, INVALID_MISSING_OPERAND);
   l->mark_end(l);
   if (pair) {
     switch (c) {
@@ -438,10 +442,47 @@ static inline bool operation(TSLexer *l, const bool *v) {
   }
   if (c == '>') return finish(l, GREATER);
   if (c == '<') return finish(l, LESS);
-  return finish(
-    l,
-    !v[IDENTIFIER] && l->eof(l) ? INCOMPLETE_OPERATOR : INVALID_OPERATOR
-  );
+  if (!v[IDENTIFIER] && l->eof(l)) return finish(l, INCOMPLETE_OPERATOR);
+  return invalid_operator(l);
+}
+
+static inline bool signed_operator(TSLexer *l, bool at_eof) {
+  if (!sign(l->lookahead)) return false;
+  l->advance(l, false);
+  if (l->eof(l)) return at_eof;
+  int32_t c = l->lookahead;
+  return !digit(c) && c != '.' && !infinity_prefix(l);
+}
+
+static inline enum Token level(TSLexer *l) {
+  int32_t c = l->lookahead;
+  if (!operator_start(c))
+    return signed_operator(l, false) ? BEFORE_INVALID_OPERATION : END;
+  l->advance(l, false);
+  if (c == '<' || c == '>') return BEFORE_COMPARISON;
+  if (l->lookahead == '=' && (c == '=' || c == '!')) return BEFORE_EQUALITY;
+  if (l->lookahead == c && c == '&') return BEFORE_CONJUNCTION;
+  if (l->lookahead == c && c == '|') return BEFORE_DISJUNCTION;
+  return c == '!' ? END : BEFORE_INVALID_OPERATION;
+}
+
+static inline bool interruption(TSLexer *l) {
+  while (!l->eof(l) && !stops(l->lookahead, INVALID_CHARACTER)) {
+    int32_t c = l->lookahead;
+    l->advance(l, false);
+    if (c == '}' && l->lookahead == '}') return finish(l, END);
+    while (space(l->lookahead)) l->advance(l, false);
+  }
+  return finish(l, level(l));
+}
+
+static inline bool operand_end(TSLexer *l, const bool *v) {
+  int32_t c = l->lookahead;
+  if (v[DOT] && c == '.') return take(l, DOT);
+  if (v[INDEX_OPEN] && c == '[') return take(l, INDEX_OPEN);
+  if (operator_start(c)) return operation(l, v);
+  if (signed_operator(l, true)) return finish(l, BEFORE_INVALID_OPERATION);
+  return starts_value(c) ? finish(l, END) : interruption(l);
 }
 
 static inline bool expression_open(TSLexer *l) {
@@ -456,34 +497,38 @@ static inline bool expression_open(TSLexer *l) {
 }
 
 static inline bool delimiter(TSLexer *l, const bool *v) {
-  if (v[END]) return finish(l, END);
   int32_t c = l->lookahead;
-  if (c == ')' && v[CALL_CLOSE]) return take(l, CALL_CLOSE);
-  if (c == ')' && v[GROUP_CLOSE]) return take(l, GROUP_CLOSE);
-  if (c == ']' && v[INDEX_CLOSE]) return take(l, INDEX_CLOSE);
-  if (c == ',' && v[MISSING_ARGUMENT]) return finish(l, MISSING_ARGUMENT);
-  if (c == ',' && v[COMMA]) return take(l, COMMA);
-  if (c == '}') {
-    l->advance(l, false);
-    if (l->lookahead == '}') {
-      if (v[EXPRESSION_CLOSE] || v[UNEXPECTED_EXPRESSION_CLOSE]) {
-        l->mark_end(l);
-        return finish(
-          l,
-          v[EXPRESSION_CLOSE] ? EXPRESSION_CLOSE : UNEXPECTED_EXPRESSION_CLOSE
-        );
-      }
-    } else if (v[EXPRESSION_CLOSE] && l->eof(l)) {
-      l->mark_end(l);
-      return finish(l, INCOMPLETE_EXPRESSION_CLOSE);
-    } else if (!l->eof(l) || v[UNEXPECTED_EXPRESSION_CLOSE]) {
-      l->mark_end(l);
-      return finish(l, v[PROPERTY_NAME] ? INVALID_PROPERTY : INVALID_CHARACTER);
-    }
+  if (c == '}' && run(l, v, INVALID_CHARACTER, false)) return true;
+  if (v[END]) return finish(l, END);
+  static const struct {
+    char character;
+    enum Token token;
+  } closings[] = {
+    {')', CALL_CLOSE},
+    {')', GROUP_CLOSE},
+    {')', UNEXPECTED_GROUP_CLOSE},
+    {']', INDEX_CLOSE},
+    {']', UNEXPECTED_INDEX_CLOSE},
+    {',', COMMA},
+    {',', UNEXPECTED_COMMA},
+  };
+  for (size_t i = 0; i < sizeof(closings) / sizeof(closings[0]); ++i) {
+    if (c == closings[i].character && v[closings[i].token])
+      return take(l, closings[i].token);
   }
+  if (c == ',' && v[MISSING_ARGUMENT]) return finish(l, MISSING_ARGUMENT);
+  if (c == '}' && (v[EXPRESSION_CLOSE] || v[UNEXPECTED_EXPRESSION_CLOSE])) {
+    l->mark_end(l);
+    if (l->eof(l)) return finish(l, INCOMPLETE_EXPRESSION_CLOSE);
+    return finish(
+      l,
+      v[EXPRESSION_CLOSE] ? EXPRESSION_CLOSE : UNEXPECTED_EXPRESSION_CLOSE
+    );
+  }
+  if (l->eof(l) && v[INCOMPLETE_MISSING_EXPRESSION_CLOSE])
+    return finish(l, INCOMPLETE_MISSING_EXPRESSION_CLOSE);
 
   static const enum Token required[] = {
-    INVALID_MISSING_PROPERTY,
     INVALID_MISSING_CALL_CLOSE,
     INVALID_MISSING_GROUP_CLOSE,
     INVALID_MISSING_INDEX_CLOSE,
@@ -492,14 +537,9 @@ static inline bool delimiter(TSLexer *l, const bool *v) {
     INVALID_MISSING_OPERAND,
   };
   for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i) {
-    if (v[required[i]])
-      return c == '}' ? finish(l, required[i]) : missing(l, required[i]);
+    if (v[required[i]]) return missing(l, required[i]);
   }
-  if (l->eof(l))
-    return v[EXPRESSION_CLOSE] &&
-      finish(l, INCOMPLETE_MISSING_EXPRESSION_CLOSE);
-  if (c == ',') return take(l, UNEXPECTED_COMMA);
-  return take(l, c == ')' ? UNEXPECTED_GROUP_CLOSE : UNEXPECTED_INDEX_CLOSE);
+  return false;
 }
 
 static inline bool opening_quote(TSLexer *l, const bool *v) {
@@ -516,6 +556,10 @@ static inline bool opening_quote(TSLexer *l, const bool *v) {
     }
     while (space(l->lookahead)) l->advance(l, false);
     if (!boundary(l)) return finish(l, QUOTE_OPEN);
+    if (l->lookahead == '}') {
+      l->advance(l, false);
+      if (l->lookahead != '}' && !l->eof(l)) return finish(l, QUOTE_OPEN);
+    }
     break;
   }
   return finish(l, v[FORMAT_OPEN] ? FORMAT_OPEN : GLOB_OPEN);
@@ -524,12 +568,16 @@ static inline bool opening_quote(TSLexer *l, const bool *v) {
 static inline bool primary(TSLexer *l, const bool *v) {
   int32_t c = l->lookahead;
   if (name_start(c)) return name(l, v);
-  if (digit(c) || c == '.' || c == '-' || c == '+') return number_start(l);
+  if (digit(c) || c == '.' || sign(c)) return number_start(l);
   if (c == '(') return take(l, GROUP_OPEN);
   if (c == '\'') return opening_quote(l, v);
   if (c == '*' && v[WILDCARD]) return take(l, WILDCARD);
-  if (operator_start(c)) return operation(l, v);
-  return invalid(l, INVALID_CHARACTER);
+  return run(l, v, INVALID_CHARACTER, false);
+}
+
+static inline bool property(TSLexer *l, const bool *v, enum Token otherwise) {
+  if (name_start(l->lookahead)) return name(l, v);
+  return run(l, v, INVALID_PROPERTY, false) || finish(l, otherwise);
 }
 
 static inline bool scan(TSLexer *l, const bool *v) {
@@ -546,39 +594,43 @@ static inline bool scan(TSLexer *l, const bool *v) {
     l->mark_end(l);
     return expression_open(l);
   }
+  if (
+    v[PROPERTY_NAME] &&
+    v[END] &&
+    !l->eof(l) &&
+    !stops(l->lookahead, INVALID_PROPERTY)
+  ) {
+    l->mark_end(l);
+    return property(l, v, END);
+  }
   while (space(l->lookahead)) l->advance(l, true);
   l->mark_end(l);
   int32_t c = l->lookahead;
   if (v[END_OF_FILE] && l->eof(l)) return finish(l, END_OF_FILE);
-  if (v[TRAILING_INPUT]) return invalid(l, TRAILING_INPUT);
+  if (v[TRAILING_INPUT]) return run(l, v, TRAILING_INPUT, false);
+  if (v[PROPERTY_NAME] && !v[END]) {
+    if (c == '*') return take(l, WILDCARD);
+    if (c == '\'') return take(l, QUOTE_OPEN);
+    if (l->eof(l)) return finish(l, INCOMPLETE_MISSING_PROPERTY);
+    return property(l, v, INVALID_MISSING_PROPERTY);
+  }
+  if (v[CALL_OPEN] && c == '(') return take(l, CALL_OPEN);
+  if (v[END] && !v[RESUME])
+    return v[BEFORE_EQUALITY] ? operand_end(l, v) : finish(l, END);
   if (boundary(l)) return delimiter(l, v);
   if (v[PREFIX] && c == '$') return take(l, PREFIX);
-  if (v[PROPERTY_NAME]) {
-    if (name_start(c)) return name(l, v);
-    if (c == '*') return take(l, WILDCARD);
-    if (c == '.' || c == '[' || operator_start(c))
-      return missing(l, INVALID_MISSING_PROPERTY);
-    if (!separator(l)) return run(l, INVALID_PROPERTY);
-    return invalid(l, INVALID_PROPERTY);
+  if (operator_start(c)) return operation(l, v);
+  if (starts_value(c)) {
+    if (v[MISSING_SEPARATOR]) return finish(l, MISSING_SEPARATOR);
+    if (v[MISSING_OPERATOR]) return finish(l, MISSING_OPERATOR);
   }
   if (v[IDENTIFIER]) return primary(l, v);
   if (v[RESUME] && starts_value(c)) return finish(l, RESUME);
-  if (v[CALL_OPEN] && c == '(') return take(l, CALL_OPEN);
-  if (v[DOT] && c == '.') return take(l, DOT);
-  if (v[INDEX_OPEN] && c == '[') return take(l, INDEX_OPEN);
-  if (v[EQUAL] && operator_start(c)) return operation(l, v);
-  if (v[EQUAL] && (c == '+' || c == '-')) {
+  if (sign(c)) {
     l->advance(l, false);
-    int32_t next = l->lookahead;
-    if (!digit(next) && next != '.' && next != 'I') {
-      l->mark_end(l);
-      return finish(l, INVALID_OPERATOR);
-    }
+    return invalid_operator(l);
   }
-  if (v[END]) return finish(l, END);
-  if (starts_value(c))
-    return finish(l, v[CALL_CLOSE] ? MISSING_SEPARATOR : MISSING_OPERATOR);
-  return invalid(l, INVALID_CHARACTER);
+  return run(l, v, INVALID_CHARACTER, false);
 }
 
 #endif

@@ -128,13 +128,89 @@ for (const { name, scope, language } of languages) {
         { input: "\udc00", owner: "expression", start: 0, end: 1 },
         { input: "x == \ud800", owner: "binary_expression", start: 5, end: 6 },
         { input: "1e-\udc00", owner: "number", start: 3, end: 4 },
+        { input: "0x\udc00a", owner: "number", start: 2, end: 3 },
         { input: "a.\udc00", owner: "property_access", start: 2, end: 3 },
+        { input: "a.\udc00b", owner: "property_access", start: 2, end: 3 },
+        {
+          input: `\${{a.\udc00}}`,
+          owner: "property_access",
+          start: 5,
+          end: 6,
+        },
+        {
+          input: "format('{0\udc001}')",
+          owner: "format_field",
+          start: 10,
+          end: 11,
+        },
+        {
+          input: "hashFiles('[\udc00\udc00]')",
+          owner: "glob_set",
+          start: 12,
+          end: 14,
+        },
         { input: "'a\ud800\ud800b'", owner: "string", start: 2, end: 4 },
       ]) {
         assert.deepEqual(issues(parser.parse(input).rootNode), [
           [owner, "invalid_syntax", "invalid_encoding", start, end],
         ]);
       }
+    });
+
+    test("supplementary characters stay inside one malformed token across input chunks", () => {
+      const parser = createParser(language);
+      for (const { source, owner, reason, start, end } of [
+        {
+          source: "1😀x",
+          owner: "number",
+          reason: "invalid_number",
+          start: 1,
+          end: 4,
+        },
+        {
+          source: "a.0😀x == b",
+          owner: "property_access",
+          reason: "invalid_property",
+          start: 2,
+          end: 6,
+        },
+      ])
+        for (let size = 1; size <= source.length; size++)
+          assert.deepEqual(
+            issues(
+              parser.parse((index) => source.slice(index, index + size))
+                .rootNode,
+            ),
+            [[owner, "invalid_syntax", reason, start, end]],
+            `${source} chunk size ${size}`,
+          );
+    });
+
+    test("included ranges end the input and join a token that continues in the next range", () => {
+      const parser = createParser(language);
+      function parseRanges(source, ...ranges) {
+        return parser.parse(source, null, {
+          includedRanges: ranges.map(([startIndex, endIndex]) => ({
+            startIndex,
+            endIndex,
+            startPosition: { row: 0, column: startIndex },
+            endPosition: { row: 0, column: endIndex },
+          })),
+        }).rootNode;
+      }
+
+      const root = parseRanges("if: a == }} ) b", [4, 8]);
+      assert.deepEqual([root.startIndex, root.endIndex], [4, 8]);
+      assert.deepEqual(issues(root), [
+        ["binary_expression", "incomplete_syntax", "missing_operand", 8, 8],
+      ]);
+      const joined = parseRanges("a =)] = b", [0, 3], [6, 9]);
+      assert.deepEqual(issues(joined), []);
+      const operator = joined.firstNamedChild?.childForFieldName("operator");
+      assert.deepEqual(
+        [operator?.type, operator?.startIndex, operator?.endIndex],
+        ["==", 2, 7],
+      );
     });
 
     test("glob lines and format fields preserve source positions across UTF-16 chunks", () => {

@@ -42,6 +42,45 @@ hashFiles('src\*.js')
 0:20 - 0:21       ")"
 
 ==================
+Spaces and tabs after glob negations separate the prefix from the path
+:language(ghexpr)
+:language(ghexpr_windows)
+:cst
+==================
+hashFiles('! a
+!  !	**/a b
+! ')
+---
+
+0:0  - 2:4    expression
+0:0  - 2:4      body: function_call
+0:0  - 0:9        function: identifier `hashFiles`
+0:9  - 0:10       "("
+0:10 - 2:3        argument: string
+0:10 - 0:11         "'"
+0:11 - 0:14         glob_pattern
+0:11 - 0:12           glob_negation `!`
+0:12 - 0:13           glob_whitespace ` `
+0:13 - 0:14           glob_text `a`
+0:14 - 1:0          glob_newline
+0:14 - 0:15           `\n`
+1:0  - 1:11         glob_pattern
+1:0  - 1:1            glob_negation `!`
+1:1  - 1:3            glob_whitespace `  `
+1:3  - 1:4            glob_negation `!`
+1:4  - 1:5            glob_whitespace `\t`
+1:5  - 1:7            globstar `**`
+1:7  - 1:8            glob_separator `/`
+1:8  - 1:11           glob_text `a b`
+1:11 - 2:0          glob_newline
+1:11 - 1:12           `\n`
+2:0  - 2:1          glob_pattern
+2:0  - 2:1            glob_negation `!`
+2:1  - 2:2          glob_whitespace ` `
+2:2  - 2:3          "'"
+2:3  - 2:4        ")"
+
+==================
 Negated ranges and individual wildcards belong to the pattern
 :language(ghexpr)
 :language(ghexpr_windows)
@@ -102,3 +141,46 @@ hashFiles(format('**/{0}', x), '*.go')
       (glob_pattern
         (glob_star)
         (glob_text)))))
+
+==================
+A backslash cannot escape a path separator on Linux and macOS
+:language(ghexpr)
+:cst
+==================
+hashFiles('a\/**')
+---
+
+0:0  - 0:18   expression
+0:0  - 0:18     body: function_call
+0:0  - 0:9        function: identifier `hashFiles`
+0:9  - 0:10       "("
+0:10 - 0:17       argument: string
+0:10 - 0:11         "'"
+0:11 - 0:16         glob_pattern
+0:11 - 0:13           glob_text `a\\`
+0:13 - 0:14           glob_separator `/`
+0:14 - 0:16           globstar `**`
+0:16 - 0:17         "'"
+0:17 - 0:18       ")"
+
+==================
+A backslash cannot escape the whitespace that ends a line
+:language(ghexpr)
+:cst
+==================
+hashFiles('a\  b\  ')
+---
+
+0:0  - 0:21   expression
+0:0  - 0:21     body: function_call
+0:0  - 0:9        function: identifier `hashFiles`
+0:9  - 0:10       "("
+0:10 - 0:20       argument: string
+0:10 - 0:11         "'"
+0:11 - 0:17         glob_pattern
+0:11 - 0:12           glob_text `a`
+0:12 - 0:14           glob_escape `\\ `
+0:14 - 0:17           glob_text ` b\\`
+0:17 - 0:19         glob_whitespace `  `
+0:19 - 0:20         "'"
+0:20 - 0:21       ")"

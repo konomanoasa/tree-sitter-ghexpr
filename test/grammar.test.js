@@ -139,6 +139,7 @@ for (const { name, language } of languages) {
         { source: "-NaN", reason: "invalid_number", start: 1, end: 4 },
         { source: "1e- ", reason: "missing_digits", start: 3, end: 3 },
         { source: "+Inf ", reason: "invalid_number", start: 1, end: 4 },
+        { source: "-Ix.y$", reason: "invalid_number", start: 1, end: 6 },
       ]) {
         assert.deepEqual(
           issues(parser.parse(source).rootNode),
@@ -188,17 +189,24 @@ for (const { name, language } of languages) {
       ]);
     });
 
-    test("a numeric sign next to digits starts a new argument after a missing comma", () => {
-      const root = createParser(language).parse("f(a -1)").rootNode;
-      assert.deepEqual(issues(root), [
-        ["function_call", "invalid_syntax", "missing_separator", 4, 4],
-      ]);
-      assert.deepEqual(
-        root.firstNamedChild
-          ?.childrenForFieldName("argument")
-          .map((node) => node.text),
-        ["a", "-1"],
-      );
+    test("a sign next to a number starts a new argument after a missing comma", () => {
+      const parser = createParser(language);
+      for (const number of ["-1", "+.5", "-Infinity"]) {
+        const source = `f(a ${number})`;
+        const root = parser.parse(source).rootNode;
+        assert.deepEqual(
+          issues(root),
+          [["function_call", "invalid_syntax", "missing_separator", 4, 4]],
+          source,
+        );
+        assert.deepEqual(
+          root.firstNamedChild
+            ?.childrenForFieldName("argument")
+            .map((node) => node.text),
+          ["a", number],
+          source,
+        );
+      }
     });
 
     test("the closing delimiter stops property, number and operand recovery before either brace", () => {
@@ -224,6 +232,95 @@ for (const { name, language } of languages) {
           source,
         );
       }
+    });
+
+    test("a single brace at the end leaves inner structures open for more input", () => {
+      const parser = createParser(language);
+      const open = "incomplete_syntax";
+      for (const { source, expected } of [
+        {
+          source: `\${{}`,
+          expected: [
+            ["expression", open, "missing_expression", 3, 3],
+            ["expression", open, "invalid_expression_close", 3, 4],
+          ],
+        },
+        {
+          source: `\${{!}`,
+          expected: [
+            ["unary_expression", open, "missing_operand", 4, 4],
+            ["expression", open, "invalid_expression_close", 4, 5],
+          ],
+        },
+        {
+          source: `\${{f(a[}`,
+          expected: [
+            ["index_access", open, "missing_index", 7, 7],
+            ["index_access", open, "missing_index_close", 7, 7],
+            ["function_call", open, "missing_call_close", 7, 7],
+            ["expression", open, "invalid_expression_close", 7, 8],
+          ],
+        },
+        {
+          source: "(a == }",
+          expected: [
+            ["binary_expression", open, "missing_operand", 6, 6],
+            ["group", open, "missing_group_close", 6, 6],
+            ["expression", "invalid_syntax", "invalid_character", 6, 7],
+          ],
+        },
+      ])
+        assert.deepEqual(
+          issues(parser.parse(source).rootNode),
+          expected,
+          source,
+        );
+    });
+
+    test("invalid tokens before an operator keep its precedence and left operand", () => {
+      const parser = createParser(language);
+      for (const [source, left, right] of [
+        ["a == b @ < c", "a", "b @ < c"],
+        ["a < b @ == c", "a < b", "c"],
+        ["a || b @ # && c", "a", "b @ # && c"],
+        ["!a \ufffd != b", "!a", "b"],
+        ["a == b @ = c", "a == b", "c"],
+        ["a && & == c", "a", "& == c"],
+      ]) {
+        const root = parser.parse(source).rootNode;
+        assert.equal(root.hasError, false, source);
+        assert.equal(root.childCount, 1, source);
+        const body = root.childForFieldName("body");
+        assert.equal(body?.childForFieldName("left")?.text, left, source);
+        assert.equal(body?.childForFieldName("right")?.text, right, source);
+      }
+    });
+
+    test("a sign after invalid tokens is an operator only when an expression precedes them", () => {
+      const parser = createParser(language);
+      const invalid = "invalid_syntax";
+      for (const { source, expected } of [
+        {
+          source: "a @ - b",
+          expected: [
+            ["binary_expression", invalid, "invalid_character", 2, 3],
+            ["binary_expression", invalid, "invalid_operator", 4, 5],
+          ],
+        },
+        {
+          source: "@ - b",
+          expected: [
+            ["expression", invalid, "invalid_character", 0, 1],
+            ["number", invalid, "missing_digits", 3, 3],
+            ["expression", invalid, "missing_operator", 4, 4],
+          ],
+        },
+      ])
+        assert.deepEqual(
+          issues(parser.parse(source).rootNode),
+          expected,
+          source,
+        );
     });
 
     test("after the closing delimiter extra text cannot start another body or hide decoding failures", () => {
@@ -339,6 +436,14 @@ for (const { name, language } of languages) {
             ["function_call", incomplete, "missing_call_close", 10, 10],
           ],
         },
+        {
+          source: "format('{0}}",
+          expected: [
+            ["string", incomplete, "unexpected_format_close", 11, 12],
+            ["string", incomplete, "missing_string_close", 12, 12],
+            ["function_call", incomplete, "missing_call_close", 12, 12],
+          ],
+        },
       ]) {
         const root = parser.parse(source).rootNode;
         assert.equal(root.hasError, false, source);
@@ -417,6 +522,21 @@ for (const { name, language } of languages) {
           ],
         },
         {
+          body: "! #a",
+          expected: [
+            ["glob_negation", "!"],
+            ["glob_whitespace", " "],
+            ["glob_text", "#a"],
+          ],
+        },
+        {
+          body: "[[:alpha:]]",
+          expected: [
+            ["glob_set", "[[:alpha:]"],
+            ["glob_text", "]"],
+          ],
+        },
+        {
           body: "**''?",
           expected: [
             ["glob_star", "*"],
@@ -454,6 +574,28 @@ for (const { name, language } of languages) {
                   ["glob_escape", "\\*"],
                   ["glob_star", "*"],
                   ["glob_escape", "\\a"],
+                ],
+        },
+        {
+          body: "a\\/**\\ b\\",
+          expected:
+            name === "ghexpr_windows"
+              ? [
+                  ["glob_text", "a"],
+                  ["glob_separator", "\\"],
+                  ["glob_separator", "/"],
+                  ["globstar", "**"],
+                  ["glob_separator", "\\"],
+                  ["glob_text", " b"],
+                  ["glob_separator", "\\"],
+                ]
+              : [
+                  ["glob_text", "a\\"],
+                  ["glob_separator", "/"],
+                  ["glob_star", "*"],
+                  ["glob_star", "*"],
+                  ["glob_escape", "\\ "],
+                  ["glob_text", "b\\"],
                 ],
         },
         {

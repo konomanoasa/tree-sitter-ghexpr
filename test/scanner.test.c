@@ -176,20 +176,61 @@ static void test_only_the_outer_expression_starts_the_closing_pair(void) {
   const bool index[TOKEN_COUNT] = {
     [INDEX_CLOSE] = true,
     [INVALID_MISSING_INDEX_CLOSE] = true,
+    [INCOMPLETE_MISSING_INDEX_CLOSE] = true,
     [INVALID_CHARACTER] = true,
   };
-  const bool root[TOKEN_COUNT] = {
+  const bool delimited[TOKEN_COUNT] = {
     [EXPRESSION_CLOSE] = true,
     [INCOMPLETE_EXPRESSION_CLOSE] = true,
-    [UNEXPECTED_EXPRESSION_CLOSE] = true,
+    [INVALID_CHARACTER] = true,
   };
-  const bool bare[TOKEN_COUNT] = {[UNEXPECTED_EXPRESSION_CLOSE] = true};
+  const bool bare[TOKEN_COUNT] = {
+    [UNEXPECTED_EXPRESSION_CLOSE] = true,
+    [INVALID_CHARACTER] = true
+  };
   check_scan(braces, COUNT(braces), index, INVALID_MISSING_INDEX_CLOSE, 0, 1);
-  check_scan(braces, COUNT(braces), root, EXPRESSION_CLOSE, 1, 1);
+  check_scan(braces, COUNT(braces), delimited, EXPRESSION_CLOSE, 1, 1);
   check_scan(braces, COUNT(braces), bare, UNEXPECTED_EXPRESSION_CLOSE, 1, 1);
-  check_scan(braces, 1, root, INCOMPLETE_EXPRESSION_CLOSE, 1, 1);
-  const int32_t stray[] = {'}', ']'};
-  check_scan(stray, COUNT(stray), index, INVALID_CHARACTER, 1, 1);
+  check_scan(braces, 1, index, INCOMPLETE_MISSING_INDEX_CLOSE, 0, 1);
+  check_scan(braces, 1, delimited, INCOMPLETE_EXPRESSION_CLOSE, 1, 1);
+  check_scan(braces, 1, bare, INVALID_CHARACTER, 1, 1);
+  const int32_t stray[] = {'}', '@', '}', '}'};
+  check_scan(stray, 2, index, INVALID_CHARACTER, 2, 2);
+  check_scan(stray, COUNT(stray), delimited, INVALID_CHARACTER, 2, 3);
+}
+
+static void test_operator_precedence_is_known_before_invalid_tokens(void) {
+  const bool operand[TOKEN_COUNT] = {
+    [END] = true,
+    [EQUAL] = true,
+    [BEFORE_EQUALITY] = true,
+    [BEFORE_CONJUNCTION] = true,
+    [BEFORE_INVALID_OPERATION] = true,
+  };
+  const int32_t equality[] = {'@', ' ', -1, '!', '='};
+  const int32_t conjunction[] = {'}', '&', '&'};
+  const int32_t incomplete[] = {'@', '&'};
+  const int32_t negation[] = {'@', '!', 'b'};
+  const int32_t closing[] = {'@', '}', '}', '=', '='};
+  check_scan(equality, COUNT(equality), operand, BEFORE_EQUALITY, 0, 4);
+  check_scan(
+    conjunction,
+    COUNT(conjunction),
+    operand,
+    BEFORE_CONJUNCTION,
+    0,
+    2
+  );
+  check_scan(
+    incomplete,
+    COUNT(incomplete),
+    operand,
+    BEFORE_INVALID_OPERATION,
+    0,
+    2
+  );
+  check_scan(negation, COUNT(negation), operand, END, 0, 2);
+  check_scan(closing, COUNT(closing), operand, END, 0, 2);
 }
 
 static void
@@ -246,6 +287,7 @@ int main(void) {
   test_direct_literal_lookahead_marks_only_the_opening_quote();
   test_opening_braces_must_immediately_follow_the_prefix();
   test_only_the_outer_expression_starts_the_closing_pair();
+  test_operator_precedence_is_known_before_invalid_tokens();
   test_stateless_lifecycle_and_serialization();
   test_recovery_sentinel_declines_without_advancing();
   test_missing_operand_leaves_operator_and_closing_tokens();

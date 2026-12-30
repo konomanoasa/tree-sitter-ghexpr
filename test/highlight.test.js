@@ -164,12 +164,13 @@ function assertCommand(arguments_) {
 const finalCaptureCases = [
   {
     name: "glob operators, sets, comments and ordinary expression wildcards",
-    source: "hashFiles('!~/[a-z]?/**\n  #*','*.js',a.*)",
+    source: "hashFiles('! ~/[a-z]?/**\n  #*','*.js',a.*)",
     parts: [
       ["hashFiles", "function.call"],
       ["(", "punctuation.bracket"],
       ["'", "punctuation.delimiter"],
       ["!", "operator"],
+      [" ", ""],
       ["~", "string.special.path"],
       ["/", "punctuation.delimiter"],
       ["[", "punctuation.bracket"],
