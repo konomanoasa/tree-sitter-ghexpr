@@ -1,5 +1,5 @@
 NAME := tree-sitter-ghexpr
-VERSION := 0.2.1
+VERSION := 0.3.0
 DESCRIPTION := Tree-sitter grammars for GitHub Actions expressions.
 HOMEPAGE_URL := https://github.com/konomanoasa/tree-sitter-ghexpr
 
